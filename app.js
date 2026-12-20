@@ -7,7 +7,8 @@
     "05": "05_software", "06": "06_networks", "07": "07_internet_www", "08": "08_databases",
     "09": "09_AI", "10": "10_SDLC", "11": "11_ethics"
   };
-  var KEY = "site1101-answers-v1";
+  var KEY = "site1101-answers-v2";
+  var OLD_KEY = "site1101-answers-v1"; // saved before option E existed
   var main = document.getElementById("main");
   var side = document.getElementById("side-list");
   var pick = document.getElementById("pick");
@@ -23,7 +24,18 @@
   });
 
   var answers = {}; // id -> letters chosen, e.g. "AC"
-  try { answers = JSON.parse(localStorage.getItem(KEY)) || {}; } catch (e) { answers = {}; }
+  try {
+    var stored = localStorage.getItem(KEY);
+    if (stored) answers = JSON.parse(stored) || {};
+    else {
+      // Convert answers given when questions had four options: a fully correct one stays correct.
+      var old = JSON.parse(localStorage.getItem(OLD_KEY)) || {};
+      Object.keys(old).forEach(function (id) {
+        if (ALL[id]) answers[id] = old[id] === ALL[id].a.replace("E", "") ? ALL[id].a : old[id];
+      });
+      localStorage.setItem(KEY, JSON.stringify(answers));
+    }
+  } catch (e) { answers = answers || {}; }
   function save() { try { localStorage.setItem(KEY, JSON.stringify(answers)); } catch (e) { /* the page works without storage */ } }
 
   var onlyWrong = false;
@@ -49,7 +61,7 @@
     var right = done && chosen === q.a;
     var cls = "q" + (done ? " done " + (right ? "right" : "wrong") : "");
     var opts = q.o.map(function (text, i) {
-      var l = "ABCD"[i], isKey = q.a.indexOf(l) >= 0, picked = chosen.indexOf(l) >= 0, tag = "", c = "opt";
+      var l = "ABCDE"[i], isKey = q.a.indexOf(l) >= 0, picked = chosen.indexOf(l) >= 0, tag = "", c = "opt";
       if (done) {
         if (isKey) { c += " is-key"; tag = picked ? "✓ Düzgün" : "Bunu buraxdın"; }
         else if (picked) { c += " is-miss"; tag = "✗ Səhv seçim"; }
@@ -88,7 +100,7 @@
       "<li><strong>Mütləq sözlər.</strong> <em>Always, never, only, must, guarantees, automatically, every</em> görəndə bir istisna axtar. İstisna tapılırsa, variant səhvdir.</li>" +
       "<li><strong>Dəyişdirilmiş rollar.</strong> Hədəf ölçmə kimi, təsir feedback kimi, DRAM cache kimi təqdim olunur.</li>" +
       "<li><strong>Yarısı doğru cümlə.</strong> Başlanğıcı düzgün, səbəbi isə səhv olur (\"…, because …\"). Cümləni axıra qədər oxu.</li>" +
-      "<li><strong>Bir düzgün cavab tapıb dayanmaq.</strong> Sualların çoxunda iki və ya üç düzgün cavab var. Dörd variantın hər birini ayrıca yoxla.</li></ol>";
+      "<li><strong>Bir düzgün cavab tapıb dayanmaq.</strong> Sualların çoxunda bir neçə düzgün cavab var. Beş variantın hər birini ayrıca yoxla.</li></ol>";
   }
 
   function topic(t) {
