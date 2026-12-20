@@ -8,7 +8,7 @@ SITE 1101 (Principles of Information Systems) kursunun 11 mövzusu üzrə qısa 
 
 ## Açmaq
 
-**[Saytı aç](https://claude.ai/artifact/2smK6j97ebkStJHhhVFeN1)**
+**[Saytı aç](https://resad522.github.io/site1101-final-prep/)**
 
 Cavablar yalnız istifadə etdiyin brauzerdə saxlanılır. Oflayn istifadə üçün faylları yüklə və `index.html` faylını aç.
 
