@@ -3,7 +3,7 @@
 window.SITE_ADD = function (id, more) {
   var t = window.SITE_TOPICS.filter(function (x) { return x.id === id; })[0];
   (more.notes || []).forEach(function (n) { t.notes.push(n); });
-  more.questions.forEach(function (q) { t.questions.push(q); });
+  more.questions.forEach(function (q) { q.added = true; t.questions.push(q); });
 };
 
 window.SITE_ADD("01", { questions: [

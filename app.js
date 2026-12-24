@@ -23,6 +23,23 @@
     });
   });
 
+  // The order on the topic page: old, new and typed questions are mixed evenly, and the first ones are new.
+  // It is the same on every visit, and the ids above do not depend on it.
+  function mixed(t) {
+    var seed = +t.id * 7919 + 26;
+    function rnd() { seed = (seed * 16807) % 2147483647; return seed / 2147483647; }
+    var groups = [[], [], []];
+    t.questions.forEach(function (q) { groups[q.w ? 2 : q.added ? 1 : 0].push(q); });
+    var out = [];
+    groups.forEach(function (g, k) {
+      for (var i = g.length - 1; i > 0; i--) { var j = Math.floor(rnd() * (i + 1)), x = g[i]; g[i] = g[j]; g[j] = x; }
+      var start = k === 0 ? 0.15 : 0;
+      g.forEach(function (q, i) { out.push({ q: q, at: start + (1 - start) * (i + rnd()) / g.length }); });
+    });
+    return out.sort(function (a, b) { return a.at - b.at; }).map(function (x) { return x.q; });
+  }
+  TOPICS.forEach(function (t) { t.order = mixed(t); });
+
   var answers = {}; // id -> letters chosen, e.g. "AC"
   try {
     var stored = localStorage.getItem(KEY);
@@ -148,8 +165,8 @@
       }).join("");
       return '<section class="note' + (n.items.length > 4 ? " wide" : "") + '"><h3>' + esc(n.h) + "</h3><ul>" + items + "</ul></section>";
     }).join("");
-    var list = t.questions.filter(function (q) { return (kind === "all" || (kind === "typed") === !!q.w) && (!onlyWrong || (answers[q.id] && !ok(q, answers[q.id]))); });
-    var qs = list.map(function (q) { return questionHTML(q, t.questions.indexOf(q) + 1, t.questions.length, answers[q.id] || "", !!answers[q.id], "topic"); }).join("") ||
+    var list = t.order.filter(function (q) { return (kind === "all" || (kind === "typed") === !!q.w) && (!onlyWrong || (answers[q.id] && !ok(q, answers[q.id]))); });
+    var qs = list.map(function (q) { return questionHTML(q, t.order.indexOf(q) + 1, t.questions.length, answers[q.id] || "", !!answers[q.id], "topic"); }).join("") ||
       "<p>Bu siyahıda səhv cavabın yoxdur.</p>";
     var prev = TOPICS[i - 1], next = TOPICS[i + 1];
     main.innerHTML = '<div class="meta"><span>Mövzu ' + t.id + "</span><span>" + esc(t.weeks) + '</span><a href="https://ada-site.github.io/SITE-1101/notes/' + SRC[t.id] + '/" target="_blank" rel="noopener">Kursun tam qeydi</a></div><h1>' + esc(t.title) + '</h1><p class="lead">' + esc(t.sub) + "</p>" +
