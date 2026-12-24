@@ -133,6 +133,14 @@ button[aria-pressed="true"] { border-color: var(--accent); background: var(--acc
 .done .opt.is-key .r { color: var(--ok); }
 .done .opt.is-miss { background: var(--bad-soft); }
 .done .opt.is-miss .r { color: var(--bad); }
+.typed { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin: 4px 0; }
+.typed label { font-size: 14px; color: var(--dim); }
+.typed input { font: 500 16px/1.3 var(--mono); color: var(--ink); background: var(--bg); border: 1px solid var(--line); border-radius: 6px; padding: 9px 12px; width: 300px; max-width: 100%; }
+.typed input:focus { border-color: var(--accent); }
+.right .typed input { background: var(--ok-soft); border-color: var(--ok); }
+.wrong .typed input { background: var(--bad-soft); border-color: var(--bad); }
+.typed .key { color: var(--ok); }
+.bar.kinds { margin-bottom: 10px; }
 .q-foot { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; margin-top: 12px; }
 .why { margin: 12px 0 0; padding-top: 12px; border-top: 1px solid var(--line); max-width: none; font-size: 15px; }
 
@@ -177,3 +185,12 @@ legend { font-weight: 600; padding: 0; margin-bottom: 8px; }
   main { padding: 0; max-width: none; }
   .q, .note { break-inside: avoid; }
 }
+
+.plan { border-collapse: collapse; margin: 0 0 20px; font-size: 15px; font-variant-numeric: tabular-nums; }
+.plan th, .plan td { border: 1px solid var(--line); padding: 8px 14px; text-align: left; font-weight: 400; }
+.plan thead th, .plan tr:last-child > * { font-weight: 600; }
+.ready { display: grid; grid-template-columns: repeat(auto-fill, minmax(128px, 1fr)); gap: 10px; }
+.ready button { text-align: left; }
+.ready small { display: block; margin-top: 2px; font-size: 13px; font-weight: 400; color: var(--dim); }
+.pct { grid-column: 1 / -1; height: 5px; margin-top: 6px; border-radius: 3px; background: var(--line); overflow: hidden; }
+.pct i { display: block; height: 100%; background: var(--accent); }

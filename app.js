@@ -39,7 +39,15 @@
   function save() { try { localStorage.setItem(KEY, JSON.stringify(answers)); } catch (e) { /* the page works without storage */ } }
 
   var onlyWrong = false;
-  var exam = null; // { ids, picks, finished, scope }
+  var KINDS = { all: "Hamısı", choice: "Seçimli", typed: "Yazmalı" };
+  var kind = "all";
+  // Every exam ever started, oldest first: { n, name, at, ids, picks, done, right }. It stays in this browser.
+  var EXAM_KEY = "site1101-exams-v1";
+  var exams = [];
+  try { exams = JSON.parse(localStorage.getItem(EXAM_KEY)) || []; } catch (e) { exams = []; }
+  exams = exams.filter(function (x) { return x && x.ids && x.ids.every(function (id) { return ALL[id]; }); });
+  function saveExams() { try { localStorage.setItem(EXAM_KEY, JSON.stringify(exams)); } catch (e) { /* the page works without storage */ } }
+  var exam = null; // the exam that is open now
 
   function esc(s) { return s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;"); }
   function fmt(s) {
@@ -48,19 +56,38 @@
     s = s.replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>").replace(/(^|[\s(])_([^_]+)_(?=[\s,.;:)]|$)/g, "$1<em>$2</em>");
     return s.replace(/\u0001(\d+)\u0001/g, function (_, n) { return "<code>" + codes[+n] + "</code>"; });
   }
+  // Typed answers: case, hyphens, articles, Azerbaijani i/ı and one wrong letter in a longer word are forgiven.
+  function norm(s) {
+    s = String(s).replace(/[İı]/g, "i").toLowerCase().replace(/[`"'“”‘’]/g, "").replace(/^\s*[-–−]\s*(?=\d)/, "−").replace(/[-_\s]+/g, " ").replace(/^ | $|[.!?]+ ?$/g, "").replace(/^(a|an|the) /, "");
+    return /^\d+,\d+$/.test(s) ? s.replace(",", ".") : s;
+  }
+  function near(a, b) { // at most one letter added, missing, changed or swapped with its neighbour
+    // The first letter must be right: "synchronous" is not a typo of "asynchronous".
+    if (a[0] !== b[0] || Math.abs(a.length - b.length) > 1) return false;
+    var i = 0;
+    while (i < a.length && a[i] === b[i]) i++;
+    var x = a.slice(i), y = b.slice(i);
+    return x.slice(1) === y.slice(1) || x.slice(1) === y || x === y.slice(1) || (x[0] === y[1] && x[1] === y[0] && x.slice(2) === y.slice(2));
+  }
+  function ok(q, val) {
+    if (!val) return false;
+    if (!q.w) return val === q.a;
+    var v = norm(val);
+    return q.w.some(function (w) { w = norm(w); return v === w || (w.length > 5 && !/\d/.test(w) && near(v, w)); });
+  }
   function stats(list) {
     var done = 0, right = 0;
-    list.forEach(function (q) { if (answers[q.id]) { done++; if (answers[q.id] === q.a) right++; } });
+    list.forEach(function (q) { if (answers[q.id]) { done++; if (ok(q, answers[q.id])) right++; } });
     return { done: done, right: right, total: list.length };
   }
-  function wrongList() { return Object.keys(ALL).map(function (k) { return ALL[k]; }).filter(function (q) { return answers[q.id] && answers[q.id] !== q.a; }); }
+  function wrongList() { return Object.keys(ALL).map(function (k) { return ALL[k]; }).filter(function (q) { return answers[q.id] && !ok(q, answers[q.id]); }); }
 
   /* ---------- questions ---------- */
 
   function questionHTML(q, num, total, chosen, done, mode) {
-    var right = done && chosen === q.a;
+    var right = done && ok(q, chosen);
     var cls = "q" + (done ? " done " + (right ? "right" : "wrong") : "");
-    var opts = q.o.map(function (text, i) {
+    var opts = q.w ? typedHTML(q, chosen, done, right, mode) : q.o.map(function (text, i) {
       var l = "ABCDE"[i], isKey = q.a.indexOf(l) >= 0, picked = chosen.indexOf(l) >= 0, tag = "", c = "opt";
       if (done) {
         if (isKey) { c += " is-key"; tag = picked ? "✓ Düzgün" : "Bunu buraxdın"; }
@@ -75,10 +102,17 @@
       foot = '<div class="q-foot">' + (done ? '<button type="button" data-act="retry">Yenidən cavabla</button>' : '<button type="button" class="main" data-act="check"' + (chosen ? "" : " disabled") + ">Yoxla</button>") + "</div>";
     }
     var state = done ? (right ? "Düzgün" : chosen ? "Səhv" : "Cavabsız") : "";
-    return '<article class="' + cls + '" data-id="' + q.id + '"><div class="q-head"><span>Sual ' + num + " / " + total + "</span>" + (mode === "topic" && !onlyWrongView() ? "" : "<span>Mövzu " + q.topic.id + "</span>") + "<b>" + state + '</b></div><p class="q-text">' + fmt(q.q) + '</p><div role="group" aria-label="Variantlar">' + opts + "</div>" + foot + (done ? '<p class="why"><strong>İzah.</strong> ' + fmt(q.e) + "</p>" : "") + "</article>";
+    return '<article class="' + cls + '" data-id="' + q.id + '"><div class="q-head"><span>Sual ' + num + " / " + total + "</span>" + (mode === "topic" && !onlyWrongView() ? "" : "<span>Mövzu " + q.topic.id + "</span>") + (q.w ? "<span>Yazmalı</span>" : "") + "<b>" + state + '</b></div><p class="q-text">' + fmt(q.q) + '</p><div role="group" aria-label="' + (q.w ? "Cavab" : "Variantlar") + '">' + opts + "</div>" + foot + (done ? '<p class="why"><strong>İzah.</strong> ' + fmt(q.e) + "</p>" : "") + "</article>";
+  }
+  function typedHTML(q, chosen, done, right, mode) {
+    var id = mode + "-" + q.id + "-w";
+    return '<div class="typed"><label for="' + id + '">Cavabın</label><input type="text" id="' + id + '" value="' + esc(chosen) + '"' + (done ? " disabled" : "") + ' lang="en" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false">' +
+      (done ? '<span class="key">Düzgün cavab: <strong>' + esc(q.w[0]) + "</strong></span>" : "") + "</div>";
   }
   function onlyWrongView() { return location.hash === "#wrong"; }
   function readPicks(card) {
+    var typed = card.querySelector('input[type="text"]');
+    if (typed) return typed.value.trim();
     return Array.prototype.map.call(card.querySelectorAll("input:checked"), function (i) { return i.value; }).join("");
   }
 
@@ -92,15 +126,16 @@
     }).join("");
     main.innerHTML = "<h1>SITE 1101 final hazırlığı</h1>" +
       '<p class="lead">Bütün həftələrin qeydləri və ' + all.total + " məşq sualı. Final: 26 dekabr, şənbə.</p>" +
-      '<p>Hər mövzuda əvvəlcə qısa qeydlər, sonra suallar var. Bir sualın bir və ya bir neçə düzgün cavabı ola bilər; xal yalnız düzgün variantların hamısı seçiləndə verilir. Suallar midterm üslubunda yazılıb, rəsmi imtahan sualları deyil.</p>' +
+      '<p>Hər mövzuda əvvəlcə qısa qeydlər, sonra suallar var. Bir sualın bir və ya bir neçə düzgün cavabı ola bilər; xal yalnız düzgün variantların hamısı seçiləndə verilir. <strong>Yazmalı</strong> suallarda boşluğa uyğun termini və ya rəqəmi ingiliscə yazırsan. Suallar midterm üslubunda yazılıb, rəsmi imtahan sualları deyil.</p>' +
       (all.done ? "<p><strong>" + all.done + " sual cavablandı, " + all.right + " düzgün.</strong></p>" : "") +
+      '<p><a href="#exam">Final formatında sınaqlar</a>: 25 sual, nəticələr faizlə saxlanılır.</p>' +
       '<h2>Mövzular</h2><ul class="toc">' + rows + "</ul>" +
       "<h2>Sualların tələləri</h2><ol class=\"traps\">" +
       "<li><strong>Qonşu anlayış.</strong> Iteration sualına recursion, switch sualına router nümunəsi qoyulur. Hər variant üçün soruş: bu hansı anlayışın nümunəsidir?</li>" +
       "<li><strong>Mütləq sözlər.</strong> <em>Always, never, only, must, guarantees, automatically, every</em> görəndə bir istisna axtar. İstisna tapılırsa, variant səhvdir.</li>" +
       "<li><strong>Dəyişdirilmiş rollar.</strong> Hədəf ölçmə kimi, təsir feedback kimi, DRAM cache kimi təqdim olunur.</li>" +
       "<li><strong>Yarısı doğru cümlə.</strong> Başlanğıcı düzgün, səbəbi isə səhv olur (\"…, because …\"). Cümləni axıra qədər oxu.</li>" +
-      "<li><strong>Bir düzgün cavab tapıb dayanmaq.</strong> Sualların çoxunda bir neçə düzgün cavab var. Beş variantın hər birini ayrıca yoxla.</li></ol>";
+      "<li><strong>Bir düzgün cavab tapıb dayanmaq.</strong> Sualların çoxunda bir neçə düzgün cavab var. Variantların hər birini ayrıca yoxla.</li></ol>";
   }
 
   function topic(t) {
@@ -113,15 +148,18 @@
       }).join("");
       return '<section class="note' + (n.items.length > 4 ? " wide" : "") + '"><h3>' + esc(n.h) + "</h3><ul>" + items + "</ul></section>";
     }).join("");
-    var list = t.questions.filter(function (q) { return !onlyWrong || (answers[q.id] && answers[q.id] !== q.a); });
+    var list = t.questions.filter(function (q) { return (kind === "all" || (kind === "typed") === !!q.w) && (!onlyWrong || (answers[q.id] && !ok(q, answers[q.id]))); });
     var qs = list.map(function (q) { return questionHTML(q, t.questions.indexOf(q) + 1, t.questions.length, answers[q.id] || "", !!answers[q.id], "topic"); }).join("") ||
-      "<p>Bu mövzuda səhv cavabın yoxdur.</p>";
+      "<p>Bu siyahıda səhv cavabın yoxdur.</p>";
     var prev = TOPICS[i - 1], next = TOPICS[i + 1];
     main.innerHTML = '<div class="meta"><span>Mövzu ' + t.id + "</span><span>" + esc(t.weeks) + '</span><a href="https://ada-site.github.io/SITE-1101/notes/' + SRC[t.id] + '/" target="_blank" rel="noopener">Kursun tam qeydi</a></div><h1>' + esc(t.title) + '</h1><p class="lead">' + esc(t.sub) + "</p>" +
       '<h2>Qeydlər</h2><div class="notes">' + notes + "</div>" +
-      '<h2 id="questions">Suallar</h2><div class="bar"><span class="score" id="score"></span><button type="button" id="only" aria-pressed="' + onlyWrong + '">Yalnız səhvlərim</button><button type="button" id="reset">Bu mövzunu sıfırla</button></div><div id="qs">' + qs + "</div>" +
+      '<h2 id="questions">Suallar</h2><div class="bar kinds" role="group" aria-label="Sual tipi">' + Object.keys(KINDS).map(function (k) { return '<button type="button" data-kind="' + k + '" aria-pressed="' + (k === kind) + '">' + KINDS[k] + " (" + t.questions.filter(function (q) { return k === "all" || (k === "typed") === !!q.w; }).length + ")</button>"; }).join("") + '</div><div class="bar"><span class="score" id="score"></span><button type="button" id="only" aria-pressed="' + onlyWrong + '">Yalnız səhvlərim</button><button type="button" id="reset">Bu mövzunu sıfırla</button></div><div id="qs">' + qs + "</div>" +
       '<div class="pager"><span>' + (prev ? '<a href="#t' + prev.id + '">← ' + prev.id + ". " + esc(prev.title) + "</a>" : "") + "</span><span>" + (next ? '<a href="#t' + next.id + '">' + next.id + ". " + esc(next.title) + " →</a>" : "") + "</span></div>";
     setScore(s);
+    Array.prototype.forEach.call(main.querySelectorAll("[data-kind]"), function (b) {
+      b.onclick = function () { kind = b.dataset.kind; topic(t); main.querySelector('[data-kind="' + kind + '"]').focus(); document.getElementById("questions").scrollIntoView(); };
+    });
     document.getElementById("only").onclick = function () { onlyWrong = !onlyWrong; topic(t); document.getElementById("only").focus(); document.getElementById("questions").scrollIntoView(); };
     document.getElementById("reset").onclick = function () {
       if (this.dataset.sure) { t.questions.forEach(function (q) { delete answers[q.id]; }); save(); onlyWrong = false; topic(t); nav(); document.getElementById("questions").scrollIntoView(); }
@@ -138,12 +176,25 @@
     main.innerHTML = '<h1>Səhvlərim</h1><p class="lead">' + (list.length ? "Bütün mövzulardan səhv cavabladığın " + list.length + " sual. Yenidən cavablayıb düzgün seçsən, növbəti açılışda siyahıdan çıxır." : "Hələ səhv cavab yoxdur. Mövzulardakı sualları cavabladıqca səhvlər burada toplanır.") + '</p><div id="qs">' + list.map(function (q, i) { return questionHTML(q, i + 1, list.length, answers[q.id], true, "topic"); }).join("") + "</div>";
   }
 
+  var VARIANTS = (window.SITE_VARIANTS || []).filter(function (v) { return v.every(function (id) { return ALL[id]; }); });
   var SCOPES = { all: ["Bütün mövzular (1–11)", 1, 11], late: ["Midtermdən sonra (6–11)", 6, 11], early: ["Midtermə qədər (1–5)", 1, 5] };
   function shuffle(a) { for (var i = a.length - 1; i > 0; i--) { var j = Math.floor(Math.random() * (i + 1)), x = a[i]; a[i] = a[j]; a[j] = x; } return a; }
 
-  // Draws evenly: one shuffled question per topic in turn, until the count is reached.
-  function draw(scope, count) {
-    var pools = shuffle(TOPICS.filter(function (t) { return +t.id >= SCOPES[scope][1] && +t.id <= SCOPES[scope][2]; })).map(function (t) { return shuffle(t.questions.slice()); });
+  function isChoice(q) { return !q.w; }
+  function isTyped(q) { return !!q.w; }
+  function isEarly(q) { return +q.topic.id <= 5; }
+
+  // The official structure of the final: before the midterm 3 + 2, after the midterm 15 + 5.
+  function drawFinal() {
+    return shuffle(draw("early", 3, isChoice).concat(draw("early", 2, isTyped), draw("late", 15, isChoice), draw("late", 5, isTyped)));
+  }
+  // Draws evenly: one question per topic in turn, until the count is reached. Questions from earlier exams come last.
+  function draw(scope, count, fits) {
+    var used = {};
+    exams.forEach(function (x) { x.ids.forEach(function (id) { used[id] = (used[id] || 0) + 1; }); });
+    var pools = shuffle(TOPICS.filter(function (t) { return +t.id >= SCOPES[scope][1] && +t.id <= SCOPES[scope][2]; })).map(function (t) {
+      return shuffle(fits ? t.questions.filter(fits) : t.questions.slice()).sort(function (a, b) { return (used[b.id] || 0) - (used[a.id] || 0); });
+    });
     var out = [];
     while (out.length < count && pools.some(function (p) { return p.length; })) {
       pools.forEach(function (p) { if (p.length && out.length < count) out.push(p.pop().id); });
@@ -151,42 +202,98 @@
     return shuffle(out);
   }
 
-  function examView() {
-    if (!exam) {
-      main.innerHTML = '<h1>Qarışıq sınaq</h1><p class="lead">Suallar seçilmiş mövzulardan bərabər paylanır. Cavablar yalnız sonda göstərilir.</p><form class="setup" id="setup"><fieldset><legend>Mövzular</legend>' +
-        Object.keys(SCOPES).map(function (k, i) { return '<label class="choice" for="sc-' + k + '"><input type="radio" name="scope" id="sc-' + k + '" value="' + k + '"' + (i ? "" : " checked") + ">" + SCOPES[k][0] + "</label>"; }).join("") +
-        "</fieldset><fieldset><legend>Sual sayı</legend>" +
-        [20, 30, 50].map(function (n, i) { return '<label class="choice" for="ct-' + n + '"><input type="radio" name="count" id="ct-' + n + '" value="' + n + '"' + (i ? "" : " checked") + ">" + n + "</label>"; }).join("") +
-        '</fieldset><button type="submit" class="main">Sınağa başla</button></form>';
-      document.getElementById("setup").onsubmit = function (e) {
-        e.preventDefault();
-        var scope = this.elements.scope.value;
-        exam = { ids: draw(scope, +this.elements.count.value), picks: {}, finished: false, scope: scope };
-        examView(); window.scrollTo(0, 0); main.focus({ preventScroll: true });
+  function startExam(name, ids, ready) {
+    var n = exams.reduce(function (m, x) { return Math.max(m, x.n); }, 0) + 1;
+    exams.push({ n: n, name: name, at: Date.now(), ids: ids, picks: {}, done: false, right: 0, ready: ready || 0 });
+    saveExams();
+    location.hash = "#exam-" + n;
+  }
+  function pct(x) { return Math.round(x.right / x.ids.length * 100); }
+  function answered(x) { return x.ids.filter(function (id) { return x.picks[id]; }).length; }
+  function when(ms) {
+    var d = new Date(ms), two = function (v) { return (v < 10 ? "0" : "") + v; };
+    return two(d.getDate()) + "." + two(d.getMonth() + 1) + "." + d.getFullYear() + ", " + two(d.getHours()) + ":" + two(d.getMinutes());
+  }
+  function twoStep(b, text, act) { // the first press asks, the second one does it
+    b.onclick = function () { if (b.dataset.sure) act(); else { b.dataset.sure = "1"; b.textContent = text; } };
+  }
+
+  function examList() {
+    var done = exams.filter(function (x) { return x.done; });
+    var history = exams.slice().reverse().map(function (x) {
+      return '<li><a href="#exam-' + x.n + '"><span class="n">' + x.n + '</span><span class="t">' + esc(x.name) + '</span><span class="p">' +
+        (x.done ? "<strong>" + pct(x) + "%</strong> · " + x.right + " / " + x.ids.length : "Davam et · " + answered(x) + " / " + x.ids.length) +
+        '</span><span class="s">' + when(x.at) + "</span>" + (x.done ? '<span class="pct"><i style="width:' + pct(x) + '%"></i></span>' : "") + "</a></li>";
+    }).join("");
+    var ready = VARIANTS.map(function (ids, i) {
+      var tries = done.filter(function (x) { return x.ready === i + 1; }), best = tries.length ? Math.max.apply(null, tries.map(pct)) : -1;
+      return '<button type="button" data-ready="' + (i + 1) + '">Sınaq ' + (i + 1) + "<small>" + (best < 0 ? "işlənməyib" : "ən yaxşı " + best + "%") + "</small></button>";
+    }).join("");
+    main.innerHTML = '<h1>Sınaqlar</h1><p class="lead">Final kimi 25 sual, hər sual 1 xal. Cavablar yalnız sonda göstərilir.</p>' +
+      '<table class="plan"><thead><tr><th></th><th>Seçimli</th><th>Yazmalı</th><th>Cəmi</th></tr></thead><tbody>' +
+      "<tr><th>Midtermə qədər (1–5)</th><td>3</td><td>2</td><td>5</td></tr><tr><th>Midtermdən sonra (6–11)</th><td>15</td><td>5</td><td>20</td></tr><tr><th>Cəmi</th><td>18</td><td>7</td><td>25</td></tr></tbody></table>" +
+      '<p><button type="button" class="main" id="final">Yeni təsadüfi final sınağı</button></p>' +
+      (VARIANTS.length ? "<h2>Hazır sınaqlar</h2><p>" + VARIANTS.length + ' sınaq, hamısı final formatında. Suallar sınaqlar arasında təkrarlanmır.</p><div class="ready">' + ready + "</div>" : "") +
+      '<h2 id="history">Sınaqlarım</h2>' + (done.length ? "<p>" + done.length + " sınaq bitib. Orta nəticə <strong>" + Math.round(done.reduce(function (s, x) { return s + pct(x); }, 0) / done.length) + "%</strong>, ən yaxşı <strong>" + Math.max.apply(null, done.map(pct)) + "%</strong>.</p>" : "") +
+      (history ? '<ul class="toc">' + history + "</ul>" : "<p>Hələ sınaq yoxdur. Başladığın hər sınaq faizi ilə burada qalacaq.</p>") +
+      '<h2>Öz sınağını qur</h2><form class="setup" id="setup"><fieldset><legend>Mövzular</legend>' +
+      Object.keys(SCOPES).map(function (k, i) { return '<label class="choice" for="sc-' + k + '"><input type="radio" name="scope" id="sc-' + k + '" value="' + k + '"' + (i ? "" : " checked") + ">" + SCOPES[k][0] + "</label>"; }).join("") +
+      "</fieldset><fieldset><legend>Sual sayı</legend>" +
+      [20, 30, 50].map(function (n, i) { return '<label class="choice" for="ct-' + n + '"><input type="radio" name="count" id="ct-' + n + '" value="' + n + '"' + (i ? "" : " checked") + ">" + n + "</label>"; }).join("") +
+      '</fieldset><button type="submit" class="main">Sınağa başla</button></form>';
+    document.getElementById("final").onclick = function () { startExam("Final sınağı", drawFinal()); };
+    Array.prototype.forEach.call(main.querySelectorAll("[data-ready]"), function (b) {
+      b.onclick = function () {
+        var k = +b.dataset.ready, open = exams.filter(function (x) { return x.ready === k && !x.done; })[0];
+        if (open) location.hash = "#exam-" + open.n; else startExam("Hazır sınaq " + k, VARIANTS[k - 1].slice(), k);
       };
-      return;
-    }
+    });
+    document.getElementById("setup").onsubmit = function (e) {
+      e.preventDefault();
+      var scope = this.elements.scope.value, count = +this.elements.count.value;
+      startExam(SCOPES[scope][0] + ", " + count + " sual", draw(scope, count));
+    };
+  }
+
+  function examView() {
     var qs = exam.ids.map(function (id) { return ALL[id]; });
     var top = "";
-    if (exam.finished) {
-      var right = qs.filter(function (q) { return exam.picks[q.id] === q.a; }).length;
+    if (exam.done) {
       var weak = {};
-      qs.forEach(function (q) { if (exam.picks[q.id] !== q.a) weak[q.topic.id] = (weak[q.topic.id] || 0) + 1; });
+      qs.forEach(function (q) { if (!ok(q, exam.picks[q.id])) weak[q.topic.id] = (weak[q.topic.id] || 0) + 1; });
       var ids = Object.keys(weak).sort(function (a, b) { return weak[b] - weak[a] || a - b; }).slice(0, 4);
-      top = '<div class="result" role="status"><strong>' + right + " / " + qs.length + " düzgün</strong>" + Math.round(right / qs.length * 100) + "%" +
-        (ids.length ? "<ul>" + ids.map(function (k) { var t = TOPICS[+k - 1]; return '<li><a href="#t' + k + '">' + k + ". " + esc(t.title) + "</a>: " + weak[k] + " səhv</li>"; }).join("") + "</ul>" : "") + '</div><p><button type="button" class="main" id="again">Yeni sınaq</button></p>';
+      var part = function (name, fits) {
+        var l = qs.filter(fits), r = l.filter(function (q) { return ok(q, exam.picks[q.id]); }).length;
+        return l.length ? "<li>" + name + ": " + r + " / " + l.length + "</li>" : "";
+      };
+      top = '<div class="result" role="status"><strong>' + pct(exam) + "%</strong>" + exam.right + " / " + qs.length + " düzgün" +
+        "<ul>" + part("Midtermə qədər", isEarly) + part("Midtermdən sonra", function (q) { return !isEarly(q); }) + part("Seçimli", isChoice) + part("Yazmalı", isTyped) + "</ul>" +
+        (ids.length ? "<p>Ən çox səhv olan mövzular:</p><ul>" + ids.map(function (k) { var t = TOPICS[+k - 1]; return '<li><a href="#t' + k + '">' + k + ". " + esc(t.title) + "</a>: " + weak[k] + " səhv</li>"; }).join("") + "</ul>" : "") +
+        '</div><div class="bar"><button type="button" class="main" id="again">Eyni sınağı yenidən işlə</button><button type="button" id="fresh">Yeni final sınağı</button><button type="button" class="text" id="drop">Tarixçədən sil</button></div>';
     }
-    main.innerHTML = "<h1>Qarışıq sınaq</h1><p class=\"lead\">" + SCOPES[exam.scope][0] + ", " + qs.length + " sual</p>" + top +
-      '<div id="qs">' + qs.map(function (q, i) { return questionHTML(q, i + 1, qs.length, exam.picks[q.id] || "", exam.finished, "exam"); }).join("") + "</div>" +
-      (exam.finished ? "" : '<div class="bar"><span class="score" id="left"></span><button type="button" class="text" id="quit">Ləğv et</button><button type="button" class="main" id="finish">Sınağı bitir</button></div>');
-    if (exam.finished) { document.getElementById("again").onclick = function () { exam = null; examView(); window.scrollTo(0, 0); }; return; }
+    main.innerHTML = '<div class="meta"><a href="#exam">← Bütün sınaqlar</a><span>' + when(exam.at) + "</span></div><h1>" + exam.n + ". " + esc(exam.name) + '</h1><p class="lead">' + qs.length + " sual" + (exam.done ? "" : ". Cavabların yadda qalır, sonra davam edə bilərsən.") + "</p>" + top +
+      '<div id="qs">' + qs.map(function (q, i) { return questionHTML(q, i + 1, qs.length, exam.picks[q.id] || "", exam.done, "exam"); }).join("") + "</div>" +
+      (exam.done ? "" : '<div class="bar"><span class="score" id="left"></span><button type="button" class="text" id="drop">Sınağı sil</button><button type="button" class="main" id="finish">Sınağı bitir</button></div>');
+    var me = exam;
+    twoStep(document.getElementById("drop"), "Silinsin? Təsdiqlə", function () { exams.splice(exams.indexOf(me), 1); saveExams(); location.hash = "#exam"; });
+    if (exam.done) {
+      document.getElementById("again").onclick = function () { startExam(me.name, shuffle(me.ids.slice()), me.ready); };
+      document.getElementById("fresh").onclick = function () { startExam("Final sınağı", drawFinal()); };
+      return;
+    }
     left();
-    document.getElementById("quit").onclick = function () { exam = null; examView(); window.scrollTo(0, 0); };
-    document.getElementById("finish").onclick = function () {
-      exam.finished = true;
-      // Mixed-exam answers also count towards topic progress and the mistakes list.
-      exam.ids.forEach(function (id) { if (exam.picks[id]) answers[id] = exam.picks[id]; });
+    var finish = function () {
+      me.right = qs.filter(function (q) { return ok(q, me.picks[q.id]); }).length;
+      me.done = true;
+      saveExams();
+      // Exam answers also count towards topic progress and the mistakes list.
+      me.ids.forEach(function (id) { if (me.picks[id]) answers[id] = me.picks[id]; });
       save(); nav(); examView(); window.scrollTo(0, 0); main.focus({ preventScroll: true });
+    };
+    var b = document.getElementById("finish");
+    b.onclick = function () {
+      var empty = me.ids.length - answered(me);
+      if (!empty || b.dataset.sure) finish(); else { b.dataset.sure = "1"; b.textContent = empty + " sual cavabsızdır. Yenə də bitir"; }
     };
   }
   function left() {
@@ -196,12 +303,22 @@
 
   /* ---------- events ---------- */
 
-  main.addEventListener("change", function (e) {
+  function picked(e) {
     var card = e.target.closest && e.target.closest(".q");
     if (!card) return;
     var p = readPicks(card);
-    if (location.hash === "#exam") { exam.picks[card.dataset.id] = p; left(); }
+    if (exam && !exam.done) {
+      if (p) exam.picks[card.dataset.id] = p; else delete exam.picks[card.dataset.id];
+      saveExams(); left();
+    }
     else { var b = card.querySelector('[data-act="check"]'); if (b) b.disabled = !p; }
+  }
+  main.addEventListener("change", picked);
+  main.addEventListener("input", function (e) { if (e.target.type === "text") picked(e); });
+  main.addEventListener("keydown", function (e) {
+    if (e.key !== "Enter" || e.target.type !== "text") return;
+    var b = e.target.closest(".q").querySelector('[data-act="check"]');
+    if (b && !b.disabled) b.click();
   });
   main.addEventListener("click", function (e) {
     var b = e.target.closest && e.target.closest("[data-act]");
@@ -222,9 +339,9 @@
   /* ---------- navigation ---------- */
 
   function nav() {
-    var h = location.hash || "#home";
+    var h = (location.hash || "#home").replace(/^#exam-\d+$/, "#exam");
     var w = wrongList().length;
-    var links = [["#home", "", "Ümumi baxış", ""], ["#exam", "", "Qarışıq sınaq", ""], ["#wrong", "", "Səhvlərim", w || ""], null].concat(TOPICS.map(function (t) {
+    var links = [["#home", "", "Ümumi baxış", ""], ["#exam", "", "Sınaqlar", exams.length || ""], ["#wrong", "", "Səhvlərim", w || ""], null].concat(TOPICS.map(function (t) {
       var s = stats(t.questions);
       return ["#t" + t.id, t.id, t.title, s.done ? s.done + "/" + s.total : s.total];
     }));
@@ -236,12 +353,13 @@
   pick.addEventListener("change", function () { location.hash = pick.value; });
 
   function route() {
-    var h = location.hash || "#home", m = h.match(/^#t(\d\d)$/);
+    var h = location.hash || "#home", m = h.match(/^#t(\d\d)$/), x = h.match(/^#exam-(\d+)$/);
     if (h === "#main" || h === "#questions") return;
     onlyWrong = false;
+    exam = x && exams.filter(function (y) { return y.n === +x[1]; })[0] || null;
     nav();
     var t = m && TOPICS.filter(function (x) { return x.id === m[1]; })[0];
-    if (t) topic(t); else if (h === "#exam") examView(); else if (h === "#wrong") wrongView(); else home();
+    if (t) topic(t); else if (exam) examView(); else if (h === "#exam" || x) examList(); else if (h === "#wrong") wrongView(); else home();
     window.scrollTo({ top: 0, behavior: "instant" });
   }
   window.addEventListener("hashchange", route);
