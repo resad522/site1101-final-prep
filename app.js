@@ -23,6 +23,15 @@
     });
   });
 
+  // The midterm questions: ids "M-1"... They have a topic, but stay out of its quiz and of the other exams.
+  var MIDTERM = (window.SITE_MIDTERM || []).map(function (q, i) {
+    q.id = "M-" + (i + 1);
+    q.topic = TOPICS[+q.t - 1];
+    ALL[q.id] = q;
+    return q.id;
+  });
+  function isMidterm(id) { return id.indexOf("M-") === 0; }
+
   // The order on the topic page: old, new and typed questions are mixed evenly, and the first ones are new.
   // It is the same on every visit, and the ids above do not depend on it.
   function mixed(t) {
@@ -139,7 +148,7 @@
   /* ---------- views ---------- */
 
   function home() {
-    var all = stats(Object.keys(ALL).map(function (k) { return ALL[k]; }));
+    var all = stats(Object.keys(ALL).filter(function (k) { return !isMidterm(k); }).map(function (k) { return ALL[k]; }));
     var rows = TOPICS.map(function (t) {
       var s = stats(t.questions);
       return '<li><a href="#t' + t.id + '"><span class="n">' + t.id + '</span><span class="t">' + esc(t.title) + '</span><span class="p">' + (s.done ? s.right + " düzgün / " : "") + s.total + ' sual</span><span class="s">' + esc(t.weeks) + " · " + esc(t.sub) + "</span></a></li>";
@@ -255,11 +264,13 @@
       var tries = done.filter(function (x) { return x.ready === i + 1 && current(x); }), best = tries.length ? Math.max.apply(null, tries.map(pct)) : -1;
       return '<button type="button" data-ready="' + (i + 1) + '">Sınaq ' + (i + 1) + "<small>" + (best < 0 ? "işlənməyib" : "ən yaxşı " + best + "%") + "</small></button>";
     }).join("");
+    var mid = done.filter(function (x) { return x.ids.every(isMidterm); });
     main.innerHTML = '<h1>Sınaqlar</h1><p class="lead">Final kimi 25 sual, hər sual 1 xal. Cavablar yalnız sonda göstərilir.</p>' +
       '<table class="plan"><thead><tr><th></th><th>Seçimli</th><th>Yazmalı</th><th>Cəmi</th></tr></thead><tbody>' +
       "<tr><th>Midtermə qədər (1–5)</th><td>3</td><td>2</td><td>5</td></tr><tr><th>Midtermdən sonra (6–11)</th><td>15</td><td>5</td><td>20</td></tr><tr><th>Cəmi</th><td>18</td><td>7</td><td>25</td></tr></tbody></table>" +
       '<p><button type="button" class="main" id="final">Yeni təsadüfi final sınağı</button></p>' +
       (VARIANTS.length ? "<h2>Hazır sınaqlar</h2><p>" + VARIANTS.length + ' sınaq, hamısı final formatında. Suallar sınaqlar arasında təkrarlanmır.</p><div class="ready">' + ready + "</div>" : "") +
+      (MIDTERM.length ? "<h2>Midterm sualları</h2><p>Midtermdə düşən " + MIDTERM.length + ' sual, öz sırası ilə. Yuxarıdakı 20 sınağa daxil deyil.</p><div class="ready"><button type="button" id="midterm">Midterm sualları<small>' + (mid.length ? "ən yaxşı " + Math.max.apply(null, mid.map(pct)) + "%" : "işlənməyib") + "</small></button></div>" : "") +
       '<h2 id="history">Sınaqlarım</h2>' + (done.length ? "<p>" + done.length + " sınaq bitib. Orta nəticə <strong>" + Math.round(done.reduce(function (s, x) { return s + pct(x); }, 0) / done.length) + "%</strong>, ən yaxşı <strong>" + Math.max.apply(null, done.map(pct)) + "%</strong>.</p>" : "") +
       (history ? '<ul class="toc">' + history + "</ul>" : "<p>Hələ sınaq yoxdur. Başladığın hər sınaq faizi ilə burada qalacaq.</p>") +
       '<h2>Öz sınağını qur</h2><form class="setup" id="setup"><fieldset><legend>Mövzular</legend>' +
@@ -268,6 +279,10 @@
       [20, 30, 50].map(function (n, i) { return '<label class="choice" for="ct-' + n + '"><input type="radio" name="count" id="ct-' + n + '" value="' + n + '"' + (i ? "" : " checked") + ">" + n + "</label>"; }).join("") +
       '</fieldset><button type="submit" class="main">Sınağa başla</button></form>';
     document.getElementById("final").onclick = function () { startExam("Final sınağı", drawFinal()); };
+    if (MIDTERM.length) document.getElementById("midterm").onclick = function () {
+      var open = exams.filter(function (x) { return !x.done && x.ids.every(isMidterm); })[0];
+      if (open) location.hash = "#exam-" + open.n; else startExam("Midterm sualları", MIDTERM.slice());
+    };
     Array.prototype.forEach.call(main.querySelectorAll("[data-ready]"), function (b) {
       b.onclick = function () {
         var k = +b.dataset.ready, open = exams.filter(function (x) { return x.ready === k && !x.done && current(x); })[0];
@@ -303,7 +318,7 @@
     var me = exam;
     twoStep(document.getElementById("drop"), "Silinsin? Təsdiqlə", function () { exams.splice(exams.indexOf(me), 1); saveExams(); location.hash = "#exam"; });
     if (exam.done) {
-      document.getElementById("again").onclick = function () { startExam(me.name, shuffle(me.ids.slice()), me.ready); };
+      document.getElementById("again").onclick = function () { startExam(me.name, me.ids.every(isMidterm) ? MIDTERM.slice() : shuffle(me.ids.slice()), me.ready); };
       document.getElementById("fresh").onclick = function () { startExam("Final sınağı", drawFinal()); };
       return;
     }

@@ -19,6 +19,7 @@ Cavablar yalnız istifadə etdiyin brauzerdə saxlanılır. Oflayn istifadə ü�
 - `data/t01.js` – `data/t11.js`: hər mövzunun qeydləri və sualları
 - `data/plus1.js` – `data/plus8.js`: sonradan əlavə olunan suallar (köhnə cavablar qarışmasın deyə yalnız siyahının sonuna əlavə et)
 - `data/sinaqlar.js`: 20 hazır sınağın sual siyahısı və təsadüfi finalın sual bazası (midterm tipli suallar)
+- `data/midterm.js`: 25 midterm sualı, sınaqlar səhifəsində ayrıca bölmə
 - `app.js`, `app.css`, `index.html`: səhifə
 
 ## Mənbə
