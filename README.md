@@ -1,6 +1,6 @@
 # SITE 1101 final hazırlığı
 
-SITE 1101 (Principles of Information Systems) kursunun 11 mövzusu üzrə qısa qeydlər və 857 məşq sualı (617 seçimli, 240 yazmalı).
+SITE 1101 (Principles of Information Systems) kursunun 11 mövzusu üzrə qısa qeydlər və 988 məşq sualı (679 seçimli, 309 yazmalı).
 
 - Hər mövzuda əvvəlcə qeydlər, sonra izahlı suallar
 - Yazmalı suallar: boşluğa termin və ya rəqəm yazılır, kiçik yazı səhvi bağışlanır
@@ -17,8 +17,8 @@ Cavablar yalnız istifadə etdiyin brauzerdə saxlanılır. Oflayn istifadə ü�
 ## Fayllar
 
 - `data/t01.js` – `data/t11.js`: hər mövzunun qeydləri və sualları
-- `data/plus1.js` – `data/plus7.js`: sonradan əlavə olunan suallar (köhnə cavablar qarışmasın deyə yalnız siyahının sonuna əlavə et)
-- `data/sinaqlar.js`: 20 hazır sınağın sual siyahısı
+- `data/plus1.js` – `data/plus8.js`: sonradan əlavə olunan suallar (köhnə cavablar qarışmasın deyə yalnız siyahının sonuna əlavə et)
+- `data/sinaqlar.js`: 20 hazır sınağın sual siyahısı və təsadüfi finalın sual bazası (midterm tipli suallar)
 - `app.js`, `app.css`, `index.html`: səhifə
 
 ## Mənbə

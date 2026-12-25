@@ -68,10 +68,12 @@
 
   function esc(s) { return s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;"); }
   function fmt(s) {
-    var codes = [];
-    s = esc(s).replace(/`([^`]+)`/g, function (_, c) { codes.push(c); return "\u0001" + (codes.length - 1) + "\u0001"; });
+    var codes = [], blocks = [];
+    s = esc(s).replace(/\n?```([\s\S]+?)```/g, function (_, c) { blocks.push(c); return "\u0002" + (blocks.length - 1) + "\u0002"; });
+    s = s.replace(/`([^`]+)`/g, function (_, c) { codes.push(c); return "\u0001" + (codes.length - 1) + "\u0001"; });
     s = s.replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>").replace(/(^|[\s(])_([^_]+)_(?=[\s,.;:)]|$)/g, "$1<em>$2</em>");
-    return s.replace(/\u0001(\d+)\u0001/g, function (_, n) { return "<code>" + codes[+n] + "</code>"; });
+    return s.replace(/\u0001(\d+)\u0001/g, function (_, n) { return "<code>" + codes[+n] + "</code>"; })
+      .replace(/\u0002(\d+)\u0002/g, function (_, n) { return '<code class="block" lang="en">' + blocks[+n] + "</code>"; });
   }
   // Typed answers: case, hyphens, articles, Azerbaijani i/ı and one wrong letter in a longer word are forgiven.
   function norm(s) {
@@ -90,6 +92,7 @@
     if (!val) return false;
     if (!q.w) return val === q.a;
     var v = norm(val);
+    if (/^−?\d+(\.\d+)?$/.test(norm(q.w[0]))) v = v.replace(/^(−?\d[\d., ]*?) ?(%|[a-z]{2,})$/, "$1"); // "16 seconds" counts as 16
     return q.w.some(function (w) { w = norm(w); return v === w || (w.length > 5 && !/\d/.test(w) && near(v, w)); });
   }
   function stats(list) {
@@ -202,8 +205,12 @@
   function isEarly(q) { return +q.topic.id <= 5; }
 
   // The official structure of the final: before the midterm 3 + 2, after the midterm 15 + 5.
+  // Only questions in the style of the real midterm are drawn (window.SITE_FINAL_POOL).
+  var POOL = {};
+  (window.SITE_FINAL_POOL || Object.keys(ALL)).forEach(function (id) { POOL[id] = true; });
   function drawFinal() {
-    return shuffle(draw("early", 3, isChoice).concat(draw("early", 2, isTyped), draw("late", 15, isChoice), draw("late", 5, isTyped)));
+    var c = function (q) { return POOL[q.id] && isChoice(q); }, t = function (q) { return POOL[q.id] && isTyped(q); };
+    return shuffle(draw("early", 3, c).concat(draw("early", 2, t), draw("late", 15, c), draw("late", 5, t)));
   }
   // Draws evenly: one question per topic in turn, until the count is reached. Questions from earlier exams come last.
   function draw(scope, count, fits) {
@@ -225,6 +232,8 @@
     saveExams();
     location.hash = "#exam-" + n;
   }
+  // Ready exams 3-20 were rebuilt once; an exam started from an older version keeps its own questions.
+  function current(x) { return !!x.ready && !!VARIANTS[x.ready - 1] && x.ids.slice().sort().join() === VARIANTS[x.ready - 1].slice().sort().join(); }
   function pct(x) { return Math.round(x.right / x.ids.length * 100); }
   function answered(x) { return x.ids.filter(function (id) { return x.picks[id]; }).length; }
   function when(ms) {
@@ -238,12 +247,12 @@
   function examList() {
     var done = exams.filter(function (x) { return x.done; });
     var history = exams.slice().reverse().map(function (x) {
-      return '<li><a href="#exam-' + x.n + '"><span class="n">' + x.n + '</span><span class="t">' + esc(x.name) + '</span><span class="p">' +
+      return '<li><a href="#exam-' + x.n + '"><span class="n">' + x.n + '</span><span class="t">' + esc(x.name) + (x.ready && !current(x) ? " (köhnə variant)" : "") + '</span><span class="p">' +
         (x.done ? "<strong>" + pct(x) + "%</strong> · " + x.right + " / " + x.ids.length : "Davam et · " + answered(x) + " / " + x.ids.length) +
         '</span><span class="s">' + when(x.at) + "</span>" + (x.done ? '<span class="pct"><i style="width:' + pct(x) + '%"></i></span>' : "") + "</a></li>";
     }).join("");
     var ready = VARIANTS.map(function (ids, i) {
-      var tries = done.filter(function (x) { return x.ready === i + 1; }), best = tries.length ? Math.max.apply(null, tries.map(pct)) : -1;
+      var tries = done.filter(function (x) { return x.ready === i + 1 && current(x); }), best = tries.length ? Math.max.apply(null, tries.map(pct)) : -1;
       return '<button type="button" data-ready="' + (i + 1) + '">Sınaq ' + (i + 1) + "<small>" + (best < 0 ? "işlənməyib" : "ən yaxşı " + best + "%") + "</small></button>";
     }).join("");
     main.innerHTML = '<h1>Sınaqlar</h1><p class="lead">Final kimi 25 sual, hər sual 1 xal. Cavablar yalnız sonda göstərilir.</p>' +
@@ -261,7 +270,7 @@
     document.getElementById("final").onclick = function () { startExam("Final sınağı", drawFinal()); };
     Array.prototype.forEach.call(main.querySelectorAll("[data-ready]"), function (b) {
       b.onclick = function () {
-        var k = +b.dataset.ready, open = exams.filter(function (x) { return x.ready === k && !x.done; })[0];
+        var k = +b.dataset.ready, open = exams.filter(function (x) { return x.ready === k && !x.done && current(x); })[0];
         if (open) location.hash = "#exam-" + open.n; else startExam("Hazır sınaq " + k, VARIANTS[k - 1].slice(), k);
       };
     });

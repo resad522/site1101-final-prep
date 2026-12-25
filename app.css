@@ -92,6 +92,7 @@ h3 { font-size: 16px; line-height: 1.4; margin: 0 0 8px; }
 p { margin: 0 0 12px; max-width: 70ch; }
 a { color: var(--accent); }
 code { font-family: var(--mono); font-size: 0.9em; background: var(--code); padding: 1px 5px; border-radius: 4px; overflow-wrap: anywhere; }
+code.block { display: block; margin: 10px 0 2px; padding: 10px 14px; border-left: 3px solid var(--line); font-weight: 400; line-height: 1.5; white-space: pre; overflow-x: auto; overflow-wrap: normal; }
 .lead { color: var(--dim); }
 .meta { color: var(--dim); font-size: 14px; display: flex; flex-wrap: wrap; gap: 4px 20px; margin-bottom: 8px; }
 
